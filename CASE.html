@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CASE Report</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Thai:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0f1117; --surface: #1a1d27; --surface2: #22263a;
+    --border: #2e3348; --accent: #4f8ef7; --accent2: #7c3aed; --danger: #ef4444;
+    --text: #e8eaf0; --text2: #9aa3bf;
+  }
+  body { font-family: 'IBM Plex Sans Thai', sans-serif; background: var(--bg); color: var(--text); padding: 20px; }
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 20px; max-width: 1400px; margin: 0 auto; }
+  table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+  th { background: #1f2331; color: var(--text2); font-size: 12px; padding: 10px; text-align: left; border-bottom: 1px solid var(--border); }
+  td { padding: 10px; border-bottom: 1px solid var(--border); font-size: 13px; white-space: nowrap; }
+  .btn { padding: 8px 16px; border-radius: 6px; border: none; cursor: pointer; color: white; font-weight: 500; margin-right: 8px; }
+  .btn-blue { background: var(--accent); }
+  .btn-purple { background: var(--accent2); }
+  .btn-danger { background: var(--danger); }
+  .btn-del { padding: 4px 8px; font-size: 12px; background: #3d4361; color: #ff6b6b; border: 1px solid #5c6480; border-radius: 4px; cursor: pointer; }
+  textarea { width: 100%; height: 120px; background: #000; color: #fff; border: 1px solid var(--border); padding: 10px; font-family: monospace; }
+</style>
+</head>
+<body>
+
+<div class="panel">
+  <h2>JSON to Table</h2>
+  <textarea id="json-input" placeholder='วาง JSON ที่นี่...'></textarea>
+  <div style="margin-top: 10px;">
+    <button class="btn btn-blue" onclick="processJSON()">Covert to Table</button>
+    <button class="btn btn-purple" onclick="copyToClipboard()">Copy</button>
+    <button class="btn btn-danger" onclick="resetTable()">Reset</button>
+  </div>
+
+  <div style="overflow-x: auto;">
+    <table>
+      <thead>
+        <tr>
+          <th>Clear</th>
+          <th>Status</th><th>Job ID</th><th>Assign</th><th>Close</th>
+          <th>Request By</th><th>System</th><th>Type</th><th>Issue</th><th>Cause</th><th>Action</th>
+        </tr>
+      </thead>
+      <tbody id="table-body"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+  let ticketRows = [];
+
+  function formatDateOnly(timestamp) {
+    if (!timestamp) return "";
+    const d = new Date(timestamp);
+    return `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth()+1).padStart(2, '0')}-${d.getFullYear()}`;
+  }
+
+  function processJSON() {
+    const val = document.getElementById('json-input').value;
+    try {
+      const raw = JSON.parse(val);
+      const rd = raw.resultData || raw;
+      
+      // ตัวช่วยทำความสะอาดข้อความ (ตัด \r, \n, \t และช่องว่างเกิน)
+      const clean = (str) => String(str || "").replace(/[\r\n\t]+/g, " ").replace(/\s\s+/g, " ").trim();
+      
+      // ดึงรายละเอียดปัญหาด้วย [\s\S]* เพื่อให้ดึงมาได้ทั้งหมดจนจบข้อความ
+      const detailText = (rd.TT?.detail || "");
+      const issueMatch = detailText.match(/รายละเอียดปัญหา:\s*([\s\S]*)/);
+      const cleanIssue = issueMatch ? clean(issueMatch[1]) : "";
+      
+      ticketRows.push({
+        status: (rd.JB?.jbStatus?.status) || "Report",
+        cpId: "",
+        jbId: (rd.JB?.jbId) || "",
+        assign: (rd.JB?.createDate || rd.TT?.createDate) ? new Date(rd.JB?.createDate || rd.TT?.createDate).toLocaleDateString('en-GB').replace(/\//g, '-') : "",
+        close: "",
+        requestBy: clean((detailText.match(/Customer:\s*(.*)/)?.[1] || "")),
+        system: "",
+        type: "",
+        issue: cleanIssue,
+        cause: clean(rd.JB?.apocause),
+        action: clean(rd.JB?.aporefscript || rd.JB?.report) // ดึงจาก aporefscript หรือ report
+      });
+      
+      renderTable();
+    } catch(e) { alert("JSON ผิดพลาด: " + e.message); }
+  }
+
+  function renderTable() {
+    const tbody = document.getElementById('table-body');
+    tbody.innerHTML = ticketRows.map((r, index) => `
+      <tr>
+        <td><button class="btn-del" onclick="deleteRow(${index})">✕</button></td>
+        <td>${r.status}</td><td>${r.jbId}</td><td>${r.assign}</td><td>${r.close}</td>
+        <td>${r.requestBy}</td><td>${r.system}</td><td>${r.type}</td><td>${r.issue}</td><td>${r.cause}</td><td>${r.action}</td>
+      </tr>
+    `).join('');
+  }
+
+  function deleteRow(index) {
+    ticketRows.splice(index, 1);
+    renderTable();
+  }
+
+  function resetTable() {
+        document.getElementById('json-input').value = ""
+    if(confirm("ล้างข้อมูลทั้งหมดในตาราง?")) {
+      ticketRows = [];
+      renderTable();
+    }
+  }
+
+  function copyToClipboard() {
+
+    const data = ticketRows.map(r => {
+      // ฟังก์ชันกำจัดบรรทัดใหม่และ Tab ในข้อมูลเพื่อไม่ให้ Excel รวน
+      const clean = (str) => String(str || "").replace(/[\r\n\t]+/g, " ").replace(/\s\s+/g, " ").trim();
+      
+      // เรียงลำดับคอลัมน์: Request By, System, Type อยู่ตำแหน่งที่ 6, 7, 8
+      return [
+        r.status, r.cpId, r.jbId, r.assign, r.close, 
+        r.requestBy, r.system, r.type, clean(r.issue), r.cause, clean(r.action)
+      ].join("\t");
+    }).join("\n");
+    
+    navigator.clipboard.writeText(data).then(() => alert("คัดลอกลง Sheet เรียบร้อยครับ!"));
+  }
+
+
+</script>
+</body>
+</html>
